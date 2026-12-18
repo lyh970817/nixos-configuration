@@ -2,7 +2,6 @@
   lib,
   stdenv,
   fetchurl,
-  autoPatchelfHook,
   makeWrapper,
   runtimeShell,
   brave,
@@ -19,53 +18,47 @@
 # this derivation.
 stdenv.mkDerivation {
   pname = "claude-science";
-  version = "0.1.55";
+  version = "0.1.76";
 
   src = fetchurl {
     url = "https://downloads.claude.ai/claude-science/latest/linux-x64";
-    sha256 = "sha256-9/t5eYa0Q8woN71MQRw0+4BDKgacKl0sZtnJEOr3Vu8=";
+    sha256 = "sha256-8TzMDiLZKYP1+/VYNgzSE82GKWlPAFZaoJ4oHQPwWKA=";
   };
 
   dontUnpack = true;
   dontBuild = true;
   dontStrip = true;
+  # Leave the ELF byte-for-byte as shipped. It carries its app payload inside
+  # the binary, and patchelf's rewrite (interpreter + runpath, including the
+  # fixup phase's --shrink-rpath) crashes it at startup depending on the new
+  # layout: 0.1.76 segfaulted on `--version` once patched, ran fine unpatched.
+  # It runs through nix-ld instead (programs.nix-ld, both roles, as for Claude
+  # Code), and the dlopen'd libraries come from the wrapper's LD_LIBRARY_PATH.
+  dontPatchELF = true;
 
-  nativeBuildInputs = [
-    autoPatchelfHook
-    makeWrapper
-  ];
-
-  buildInputs = [
-    libseccomp
-    libsecret
-    glib
-  ];
-
-  # libseccomp/libsecret/glib are dlopen'd, not NEEDED, so autoPatchelf won't add them.
-  appendRunpaths = [
-    (lib.makeLibraryPath [
-      libseccomp
-      libsecret
-      glib
-    ])
-  ];
+  nativeBuildInputs = [ makeWrapper ];
 
   installPhase = ''
     runHook preInstall
 
-    # The raw ELF lives in libexec; autoPatchelfHook and appendRunpaths still
-    # reach it because both scan the whole output tree.
+    # The raw, unpatched ELF lives in libexec; bin/ holds the wrapper.
     install -Dm755 $src $out/libexec/claude-science
 
     # The vendored sharp bits (sharp-linux-x64-*.node, libvips-cpp.so.*) are
     # unpacked into $HOME/.claude-science/runtime at *runtime* and carry only
-    # $ORIGIN RPATHs, so appendRunpaths can't reach them and a dlopen'd object
-    # does not inherit the executable's DT_RUNPATH. Putting libstdc++ on
-    # LD_LIBRARY_PATH for the process is what makes them loadable.
+    # $ORIGIN RPATHs, so they need libstdc++ from LD_LIBRARY_PATH too.
+    # libseccomp/libsecret/glib are dlopen'd by the app itself, not NEEDED.
     # Do NOT set or forward TMPDIR here: the app hard-fails while creating its
     # seccomp probe directory if TMPDIR points at a path that doesn't exist.
     makeWrapper $out/libexec/claude-science $out/bin/claude-science \
-      --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ stdenv.cc.cc.lib ]}
+      --prefix LD_LIBRARY_PATH : ${
+        lib.makeLibraryPath [
+          stdenv.cc.cc.lib
+          libseccomp
+          libsecret
+          glib
+        ]
+      }
 
     # `claude-science url` only talks to an already-running daemon and fails
     # otherwise; under Terminal=false that error is invisible. `serve --detached`
