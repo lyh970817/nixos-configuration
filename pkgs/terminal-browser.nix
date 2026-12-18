@@ -119,11 +119,28 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     fi
     export TERMINAL_BROWSER_DIST_ROOT="$out/lib/terminal-browser"
     export TERMINAL_BROWSER_NO_TELEMETRY="\''${TERMINAL_BROWSER_NO_TELEMETRY:-1}"
+    export TERMINAL_BROWSER_AGENT="\''${TERMINAL_BROWSER_AGENT:-$out/lib/terminal-browser/bin/agent-browser}"
     export ELECTRON_RUN_AS_NODE=1
     exec "$out/lib/terminal-browser/electron/pixel" "$out/lib/terminal-browser/cli/dist/main.js" "\$@"
     EOF
     chmod +x "$launcher"
     ln -s "$launcher" "$out/bin/terminal-browser"
+
+    # `action` passes --cdp only on its first agent-browser call. agent-browser
+    # folds HTTP(S)_PROXY/ALL_PROXY into the launch options of calls without
+    # --cdp, so with a proxy exported (as in agent shells) the next call sees
+    # changed options, restarts its daemon and drives a fresh headless
+    # Chromium instead of the open browser. Attaching to a local CDP port
+    # needs no proxy, so the launcher's TERMINAL_BROWSER_AGENT points `action`
+    # at this proxy-free wrapper. peer-browser passes --cdp on every call.
+    agent="$out/lib/terminal-browser/bin/agent-browser"
+    cat > "$agent" <<EOF
+    #!${stdenv.shell}
+    unset HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY http_proxy https_proxy all_proxy no_proxy \
+      AGENT_BROWSER_PROXY AGENT_BROWSER_PROXY_BYPASS
+    exec "$out/lib/terminal-browser/agent-browser/bin/agent-browser" "\$@"
+    EOF
+    chmod +x "$agent"
 
     runHook postInstall
   '';
