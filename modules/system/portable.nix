@@ -44,6 +44,18 @@
     '';
   };
 
+  # Shared by the server (modules/services/openssh.nix) and the remote's
+  # home-terminal-connect, so the two cannot drift apart.
+  options.portable.homeSshPort = lib.mkOption {
+    type = lib.types.port;
+    default = 2222;
+    description = ''
+      Port of the OpenSSH server on the home role, reachable only over the
+      tailnet. It exists for zlib compression, which Tailscale SSH on port 22
+      does not offer.
+    '';
+  };
+
   # Opt-in, per-machine hardware workarounds. Not implied by role, since
   # role is shared by any host on that side of the pair, not by this quirk.
   options.portable.quirks.dynabookX30wkDmic = lib.mkOption {

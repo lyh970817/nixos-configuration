@@ -24,15 +24,19 @@ writeShellApplication {
     gawk
   ];
   text = ''
-    # Tailscale SSH, the only SSH server on these hosts, runs each session
-    # under a `tailscaled be-child ssh` process whose arguments record whether
-    # the client asked for a terminal. Only a TTY session counts: a scripted
-    # `ssh host cmd` from the peer is an agent or a dispatcher, not someone
-    # looking at a screen.
-    is_tailscale_tty_session() {
+    # Tailscale SSH runs each session under a `tailscaled be-child ssh`
+    # process whose arguments record whether the client asked for a terminal.
+    # Home's OpenSSH (modules/services/openssh.nix) retitles the session
+    # process `sshd-session: user@pts/N`, or `user@notty` without one. Only a
+    # TTY session counts: a scripted `ssh host cmd` from the peer is an agent
+    # or a dispatcher, not someone looking at a screen.
+    is_ssh_tty_session() {
       local arg
       local -a argv
       mapfile -d "" -t argv 2>/dev/null < "/proc/$1/cmdline" || return 1
+      case "''${argv[0]:-}" in
+        "sshd-session: "*@pts/*) return 0 ;;
+      esac
       if [ "''${argv[1]:-}" != be-child ] || [ "''${argv[2]:-}" != ssh ]; then
         return 1
       fi
@@ -52,7 +56,7 @@ writeShellApplication {
         esac
         [ "$pid" -gt 1 ] || return 1
         comm="$(ps -o comm= -p "$pid" 2>/dev/null | tr -d ' ' || true)"
-        if [ "$comm" = "mosh-server" ] || is_tailscale_tty_session "$pid"; then
+        if [ "$comm" = "mosh-server" ] || is_ssh_tty_session "$pid"; then
           return 0
         fi
         pid="$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ' || true)"
