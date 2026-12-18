@@ -60,19 +60,19 @@ stdenv.mkDerivation {
       printf 'KDIR ?= /lib/modules/$(shell uname -r)/build\n'
       printf 'all:\n'
       printf '\t$(MAKE) -C $(KDIR) M=$(CURDIR) modules\n'
+      printf 'install:\n'
+      printf '\t$(MAKE) -C $(KDIR) M=$(CURDIR) modules_install\n'
     } > Makefile
   '';
 
+  # Install through Kbuild's modules_install so nixpkgs' cmd_sign (kmodigest)
+  # emits the .ko.cer the kernel-modules aggregator now requires.
   makeFlags = kernelModuleMakeFlags ++ [
     "KDIR=${kernel.dev}/lib/modules/${kernel.modDirVersion}/build"
+    "INSTALL_MOD_PATH=${placeholder "out"}"
+    "INSTALL_MOD_DIR=misc"
+    "DEPMOD=true"
   ];
-
-  installPhase = ''
-    runHook preInstall
-    install -D toshiba_acpi_dnbk.ko \
-      "$out/lib/modules/${kernel.modDirVersion}/misc/toshiba_acpi_dnbk.ko"
-    runHook postInstall
-  '';
 
   meta = {
     description = "toshiba_acpi kernel module patched to bind the Dynabook Portege X30W-K (DNBK0001)";
