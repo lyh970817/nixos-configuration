@@ -38,6 +38,14 @@ let
   # connection to home, handing the exact laptop viewer mode to the remote
   # session. If home is unavailable, the same terminal remains useful as a
   # local shell without changing its captured laptop theme.
+  #
+  # Home's OpenSSH port (modules/services/openssh.nix) is tried first because it
+  # negotiates zlib, which Tailscale SSH does not: Herdr forwards
+  # terminal-browser frames as raw RGBA that compresses 10-70x. ssh exits 255
+  # for its own failures; one that quick means that endpoint is unusable (not
+  # rebuilt yet, key not authorized, host key changed), so the same attempt
+  # continues over Tailscale SSH instead. A 255 after a longer run is a dropped
+  # session and goes round the retry loop like any other failure.
   homeTerminalConnect = pkgs.writeShellApplication {
     name = "home-terminal-connect";
     runtimeInputs = [
@@ -59,9 +67,25 @@ let
         exec "''${SHELL:-${pkgs.bash}/bin/bash}"
       fi
 
+      REMOTE="theme-hold $THEME_MODE remote-terminal-session"
+      COMPRESSED=(
+        -p ${toString osConfig.portable.homeSshPort}
+        -o Compression=yes
+        -o BatchMode=yes
+        -o ConnectTimeout=5
+      )
+
       for _ in 1 2 3; do
-        if ssh -t "$PEER" "theme-hold $THEME_MODE remote-terminal-session"; then
+        started=$SECONDS
+        status=0
+        ssh -t "''${COMPRESSED[@]}" "$PEER" "$REMOTE" || status=$?
+        if [ "$status" -eq 0 ]; then
           exit 0
+        fi
+        if [ "$status" -eq 255 ] && [ $((SECONDS - started)) -lt 15 ]; then
+          if ssh -t "$PEER" "$REMOTE"; then
+            exit 0
+          fi
         fi
         sleep 2
       done

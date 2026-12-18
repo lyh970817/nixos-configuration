@@ -47,6 +47,7 @@
     ./modules/services/keyd.nix
     ./modules/services/gnome-keyring.nix
     ./modules/services/ydotool.nix
+    ./modules/services/openssh.nix
 
     # Programs
     ./modules/programs/input-method.nix
