@@ -27,12 +27,19 @@ stdenv.mkDerivation (finalAttrs: {
   installPhase = ''
     runHook preInstall
 
-    install -Dm755 claude "$out/bin/claude"
+    # The real binary keeps the basename `claude`: the kernel names the
+    # process (/proc/<pid>/comm) after the exec'd file, and herdr identifies a
+    # Claude pane from that name alone. wrapProgram would leave it as
+    # `.claude-wrapped`, forcing herdr onto /proc/<pid>/cmdline, which it skips
+    # while the process sits in uninterruptible sleep (e.g. paging in from
+    # swap) and then drops the pane as an agent.
+    install -Dm755 claude "$out/libexec/claude-code/claude"
     install -Dm644 LICENSE.md "$out/share/doc/claude-code/LICENSE.md"
     install -Dm644 README.md "$out/share/doc/claude-code/README.md"
     install -Dm644 package.json "$out/share/doc/claude-code/package.json"
 
-    wrapProgram "$out/bin/claude" \
+    makeWrapper "$out/libexec/claude-code/claude" "$out/bin/claude" \
+      --inherit-argv0 \
       --set DISABLE_AUTOUPDATER 1 \
       --set-default FORCE_AUTOUPDATE_PLUGINS 1 \
       --set DISABLE_INSTALLATION_CHECKS 1 \
