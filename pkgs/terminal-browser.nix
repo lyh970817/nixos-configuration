@@ -93,6 +93,12 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     # ~/.local/share via curl | bash) is refused. Telemetry and crash reports
     # default to off. Like upstream's launcher it exports the path it was
     # started by, which tab restore re-runs.
+    #
+    # Over SSH the image data per window is capped: herdr re-sends every
+    # update as uncompressed RGBA, ~50 MB/s for an animating page, and a cap
+    # of 8 keeps that near 14 MB/s without stalling; caps of 1-3 stall for
+    # seconds. The cap is read per window, so local windows of the same daemon
+    # stay uncapped.
     launcher="$out/lib/terminal-browser/bin/terminal-browser"
     cat > "$launcher" <<EOF
     #!${stdenv.shell}
@@ -103,6 +109,9 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     case "\$0" in
       /*) export TERMINAL_BROWSER_LAUNCHER="\$0" ;;
     esac
+    if [ -n "\''${SSH_CONNECTION:-}" ]; then
+      export TERMINAL_BROWSER_IMAGE_RATE="\''${TERMINAL_BROWSER_IMAGE_RATE:-8}"
+    fi
     export TERMINAL_BROWSER_DIST_ROOT="$out/lib/terminal-browser"
     export TERMINAL_BROWSER_NO_TELEMETRY="\''${TERMINAL_BROWSER_NO_TELEMETRY:-1}"
     export ELECTRON_RUN_AS_NODE=1
