@@ -10,24 +10,19 @@ let
 in
 buildGo126Module rec {
   pname = "digg-pp-cli";
-  version = "2026.9.1";
+  version = "2026.12.2";
 
   src = fetchFromGitHub {
     owner = "mvanhorn";
     repo = "printing-press-library";
-    rev = "81f5764eda401077520268afe74913c0f21f5b7e";
-    hash = "sha256-yarE54JcWjvSnUXVTxI3XA7imvKR8ytY6X6tOO+ZdK8=";
+    rev = "e8cc18b0de384a41b6cd6cff3966cb641cad1ad6";
+    hash = "sha256-qRw/GUQLPLoGgeWVdbS3HHvDEmN0TVd+6A+ESlRO7b4=";
   };
 
   modRoot = "library/media-and-entertainment/digg";
   subPackages = [ "cmd/digg-pp-cli" ];
 
-  postPatch = ''
-    substituteInPlace library/media-and-entertainment/digg/go.mod \
-      --replace-fail "go 1.26.6" "go 1.26"
-  '';
-
-  vendorHash = "sha256-W8I7Xzu6wLlfaRMXzTTtcgzTDRcg64f+kgSxw/av1k8=";
+  vendorHash = "sha256-7ZLAqsXD0YuWeBo7z0Alf7GD87LQltaXTuPm1SrMhlo=";
 
   meta = with lib; {
     description = "Read-only CLI for Digg AI story leaderboards, GitHub feeds, and pipeline events";

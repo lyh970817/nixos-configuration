@@ -55,9 +55,11 @@
       gsettings-desktop-schemas
     ]
     # Windows apps (Mplus) via a 64+32-bit wine. Home only: the laptop never
-    # had anything installed into its prefix.
+    # had anything installed into its prefix. wineWow64Packages (32-bit code
+    # through Wine's own WoW64) replaced the deprecated wineWowPackages, which
+    # Hydra no longer caches -- keeping it means compiling wine locally.
     ++ lib.optionals (osConfig.portable.role == "home") [
-      wineWowPackages.stable
+      wineWow64Packages.stable
       winetricks
     ]
     # Live subtitles for system audio, transcribed by a local April-ASR model.
