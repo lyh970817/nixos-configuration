@@ -4,6 +4,8 @@
   stdenv,
   fetchurl,
   autoPatchelfHook,
+  coreutils,
+  jq,
   alsa-lib,
   at-spi2-atk,
   at-spi2-core,
@@ -100,10 +102,33 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     # started by, which tab restore re-runs.
     #
     # Over SSH the image data per window is capped: herdr re-sends every
-    # update as uncompressed RGBA, ~50 MB/s for an animating page, and a cap
-    # of 8 keeps that near 14 MB/s without stalling; caps of 1-3 stall for
-    # seconds. The cap is read per window, so local windows of the same daemon
-    # stay uncapped.
+    # update as uncompressed base64 RGBA. Measured herdr->client for an
+    # animating page: uncapped ~50 MB/s, cap 32 ~34, cap 16 ~22, cap 8 ~14;
+    # caps of 1-3 stall for seconds. A scrolling page sends ~40 MB/s at any
+    # of these caps. 16 is used only when the SSH client's tailnet path is a
+    # direct LAN one (desktop->laptop ~31 MB/s even uncompressed); otherwise,
+    # or when the check fails, 8. The daemon reads the cap from the env each
+    # window's `open` sends, so only window-opening commands pay for the
+    # ~10 ms `tailscale status`, and local windows of the same daemon stay
+    # uncapped. A value the caller set is never touched.
+    rate="$out/lib/terminal-browser/bin/ssh-image-rate.sh"
+    cat > "$rate" <<'EOF'
+    if [ -n "''${SSH_CONNECTION:-}" ] && [ -z "''${TERMINAL_BROWSER_IMAGE_RATE:-}" ]; then
+      TERMINAL_BROWSER_IMAGE_RATE=8
+      case "''${1:-}" in
+        action | ls | shutdown | config | help | capabilities | setup | claude-bridge | clear-browsing-data | -h | --help | -v | --version) ;;
+        *)
+          case "$(${coreutils}/bin/timeout 1 /run/current-system/sw/bin/tailscale status --json 2>/dev/null \
+            | ${jq}/bin/jq -r --arg ip "''${SSH_CONNECTION%% *}" \
+              'first(.Peer[]? | select(any(.TailscaleIPs[]?; . == $ip)) | .CurAddr // empty) // empty' 2>/dev/null)" in
+            10.* | 192.168.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[01].*) TERMINAL_BROWSER_IMAGE_RATE=16 ;;
+          esac
+          ;;
+      esac
+      export TERMINAL_BROWSER_IMAGE_RATE
+    fi
+    EOF
+
     launcher="$out/lib/terminal-browser/bin/terminal-browser"
     cat > "$launcher" <<EOF
     #!${stdenv.shell}
@@ -114,9 +139,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     case "\$0" in
       /*) export TERMINAL_BROWSER_LAUNCHER="\$0" ;;
     esac
-    if [ -n "\''${SSH_CONNECTION:-}" ]; then
-      export TERMINAL_BROWSER_IMAGE_RATE="\''${TERMINAL_BROWSER_IMAGE_RATE:-8}"
-    fi
+    . "$rate"
     export TERMINAL_BROWSER_DIST_ROOT="$out/lib/terminal-browser"
     export TERMINAL_BROWSER_NO_TELEMETRY="\''${TERMINAL_BROWSER_NO_TELEMETRY:-1}"
     export TERMINAL_BROWSER_AGENT="\''${TERMINAL_BROWSER_AGENT:-$out/lib/terminal-browser/bin/agent-browser}"
