@@ -55,11 +55,11 @@ let
   );
   chatgpt-unwrapped = stdenvNoCC.mkDerivation (finalAttrs: {
     pname = "chatgpt";
-    version = "26.1023.51421";
+    version = "26.1215.22330";
 
     src = fetchurl {
       url = "https://persistent.oaistatic.com/codex-app-prod/linux/deb/latest/chatgpt_amd64.deb";
-      hash = "sha256-RITcK1T8CXi+sjuNjXF0lOTgtPvqsKh2c5EF5QtE3lo=";
+      hash = "sha256-aMnWBsykpelhtG+QFOJnUBK4+hPXPRV2HXGE2xJeFJo=";
     };
 
     nativeBuildInputs = [

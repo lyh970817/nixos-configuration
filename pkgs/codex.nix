@@ -10,11 +10,11 @@
 
 stdenv.mkDerivation (finalAttrs: {
   pname = "codex";
-  version = "0.170.0";
+  version = "0.179.0";
 
   src = fetchzip {
     url = "https://registry.npmjs.org/@openai/codex/-/codex-${finalAttrs.version}-linux-x64.tgz";
-    hash = "sha256-nEOCcfB0Glkjwf/Wy7rKL/e9YkP890auYR+mAT7bpGs=";
+    hash = "sha256-QrQFurlVJOn5zx7H9ofnM57To2MbHMu+lKyT1ltP/Bg=";
   };
 
   dontBuild = true;
