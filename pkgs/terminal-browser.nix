@@ -93,6 +93,16 @@ stdenvNoCC.mkDerivation (finalAttrs: {
       'import_electron9.app.commandLine.appendSwitch("disable-features", "FedCm");
     import_electron9.app.commandLine.appendSwitch("password-store", "basic");'
 
+    # A split pane (`--split`, and any open from a non-interactive caller)
+    # re-runs the launcher as a command typed into the new pane's shell, whose
+    # environment comes from the terminal, not from the caller. Carry the
+    # image cap across so an explicit TERMINAL_BROWSER_IMAGE_RATE survives and
+    # the new pane does not decide again.
+    cli="$out/lib/terminal-browser/cli/dist/main.js"
+    substituteInPlace "$cli" --replace-fail \
+      'return [...runner, "open", ...argv];' \
+      'return [...(process.env.TERMINAL_BROWSER_IMAGE_RATE ? ["${coreutils}/bin/env", "TERMINAL_BROWSER_IMAGE_RATE=" + process.env.TERMINAL_BROWSER_IMAGE_RATE] : []), ...runner, "open", ...argv];'
+
     # home/programs/terminal-browser.nix links the profile directory this
     # names (sha256 of the install root); fail the build if the scheme moves.
     grep -qF 'createHash("sha256").update(stableIdentity(INSTALL_ROOT.root)).digest("hex").slice(0, 8)' "$main"
@@ -124,7 +134,8 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     # Only window-opening commands decide, and only then is `tailscale
     # status` (direct LAN path or not) consulted; the cap is fixed per window
     # when it opens. To override: TERMINAL_BROWSER_IMAGE_RATE=<MB/s|uncapped>
-    # on the command for one window, or `terminal-browser config set render.imageRate
+    # on the command for one window (passed through --split re-execs, see the
+    # main.js patch above), or `terminal-browser config set render.imageRate
     # <MB/s>` for every window, which this script then leaves alone (the
     # variable would otherwise beat the setting).
     rate="$out/lib/terminal-browser/bin/ssh-image-rate.sh"
