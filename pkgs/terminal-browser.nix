@@ -87,6 +87,11 @@ stdenvNoCC.mkDerivation (finalAttrs: {
       'import_electron9.app.commandLine.appendSwitch("disable-features", "FedCm");
     import_electron9.app.commandLine.appendSwitch("password-store", "basic");'
 
+    # home/programs/terminal-browser.nix links the profile directory this
+    # names (sha256 of the install root); fail the build if the scheme moves.
+    grep -qF 'createHash("sha256").update(stableIdentity(INSTALL_ROOT.root)).digest("hex").slice(0, 8)' "$main"
+    grep -qF 'APP_DIR_NAME = `terminal-browser''${INSTALL_ROOT.dev ? "-dev" : ""}-''${suffix}`' "$main"
+
     # Replaces the upstream launcher in place, because the CLI re-executes
     # $TERMINAL_BROWSER_DIST_ROOT/bin/terminal-browser for split panes. The
     # store copy is pinned here, so `upgrade` (which reinstalls into
