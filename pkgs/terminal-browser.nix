@@ -1,5 +1,6 @@
 {
   lib,
+  callPackage,
   stdenvNoCC,
   stdenv,
   fetchurl,
@@ -26,6 +27,9 @@
   xorg,
 }:
 
+let
+  viewerIsRemote = callPackage ./viewer-is-remote.nix { };
+in
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "terminal-browser";
   version = "0.19.0";
@@ -101,32 +105,69 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     # default to off. Like upstream's launcher it exports the path it was
     # started by, which tab restore re-runs.
     #
-    # Over SSH the image data per window is capped: herdr re-sends every
-    # update as uncompressed base64 RGBA. Measured herdr->client for an
-    # animating page: uncapped ~50 MB/s, cap 32 ~34, cap 16 ~22, cap 8 ~14;
-    # caps of 1-3 stall for seconds. A scrolling page sends ~40 MB/s at any
-    # of these caps. 16 is used only when the SSH client's tailnet path is a
-    # direct LAN one (desktop->laptop ~31 MB/s even uncompressed); otherwise,
-    # or when the check fails, 8. The daemon reads the cap from the env each
-    # window's `open` sends, so only window-opening commands pay for the
-    # ~10 ms `tailscale status`, and local windows of the same daemon stay
-    # uncapped. A value the caller set is never touched.
+    # A remote viewer's image data per window is capped: herdr re-sends every
+    # update to every attached client as base64 RGBA. Measured 2026-12-18
+    # (synthetic scrolling page, half-width pane on the laptop's 1890x1045
+    # px window): the stream is ~4/3 of the cap, 24 -> ~32 MB/s, 32 -> ~40;
+    # at 64 or uncapped herdr itself falls 2+ s behind even with a local
+    # sink. Home's OpenSSH port (zlib, ~12x on this content) carried 24 with
+    # no backlog and one core of zlib at 50-60%; at 32 zlib peaked at 100%
+    # and lagged up to 1 s. Tailscale SSH (no compression) tops out near
+    # 32 MB/s on the LAN, so 16 there. Off the LAN (peer relay ~2 Mbit/s,
+    # DERP ~1) nothing fits and 8 just keeps it moving. herdr feeds every
+    # client from one stream and a slow client held a fast one back by
+    # 1.5 s, so the slowest attached remote viewer sets the cap; the link
+    # is read from the attached clients (viewer-is-remote --links), never
+    # from the pane's SSH_CONNECTION, which herdr fixes at server start.
+    # With nobody remote the variable stays unset ("auto", uncapped).
+    #
+    # Only window-opening commands decide, and only then is `tailscale
+    # status` (direct LAN path or not) consulted; the cap is fixed per window
+    # when it opens. To override: TERMINAL_BROWSER_IMAGE_RATE=<MB/s|uncapped>
+    # on the command for one window, or `terminal-browser config set render.imageRate
+    # <MB/s>` for every window, which this script then leaves alone (the
+    # variable would otherwise beat the setting).
     rate="$out/lib/terminal-browser/bin/ssh-image-rate.sh"
     cat > "$rate" <<'EOF'
-    if [ -n "''${SSH_CONNECTION:-}" ] && [ -z "''${TERMINAL_BROWSER_IMAGE_RATE:-}" ]; then
-      TERMINAL_BROWSER_IMAGE_RATE=8
+    tb_image_rate() {
+      local settings links status kind ip addr cap capped=""
       case "''${1:-}" in
-        action | ls | shutdown | config | help | capabilities | setup | claude-bridge | clear-browsing-data | -h | --help | -v | --version) ;;
-        *)
-          case "$(${coreutils}/bin/timeout 1 /run/current-system/sw/bin/tailscale status --json 2>/dev/null \
-            | ${jq}/bin/jq -r --arg ip "''${SSH_CONNECTION%% *}" \
-              'first(.Peer[]? | select(any(.TailscaleIPs[]?; . == $ip)) | .CurAddr // empty) // empty' 2>/dev/null)" in
-            10.* | 192.168.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[01].*) TERMINAL_BROWSER_IMAGE_RATE=16 ;;
-          esac
+        action | ls | shutdown | config | help | capabilities | setup | claude-bridge | clear-browsing-data | upgrade | -h | --help | -v | --version) return 0 ;;
+      esac
+      settings="''${TERMINAL_BROWSER_CONFIG_DIR:-''${XDG_CONFIG_HOME:-$HOME/.config}/terminal-browser}/settings.json"
+      if [ -f "$settings" ] && ${jq}/bin/jq -e '(.["render.imageRate"] // "auto") != "auto"' "$settings" >/dev/null 2>&1; then
+        return 0
+      fi
+      links="$(${viewerIsRemote}/bin/viewer-is-remote --links 2>/dev/null)" || return 0
+      case "$links" in
+        *openssh* | *tailscale*)
+          status="$(${coreutils}/bin/timeout 5 /run/current-system/sw/bin/tailscale status --json 2>/dev/null)" || status=""
           ;;
       esac
-      export TERMINAL_BROWSER_IMAGE_RATE
+      while read -r kind ip; do
+        cap=8
+        case "$kind" in
+          openssh | tailscale)
+            addr="$(${jq}/bin/jq -r --arg ip "$ip" \
+              'first(.Peer[]? | select(any(.TailscaleIPs[]?; . == $ip)) | .CurAddr // empty) // empty' \
+              <<<"$status" 2>/dev/null)" || addr=""
+            case "$addr" in
+              10.* | 192.168.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[01].*)
+                if [ "$kind" = openssh ]; then cap=24; else cap=16; fi
+                ;;
+            esac
+            ;;
+        esac
+        if [ -z "$capped" ] || [ "$cap" -lt "$capped" ]; then capped=$cap; fi
+      done <<<"$links"
+      if [ -n "$capped" ]; then
+        export TERMINAL_BROWSER_IMAGE_RATE="$capped"
+      fi
+    }
+    if [ -z "''${TERMINAL_BROWSER_IMAGE_RATE:-}" ]; then
+      tb_image_rate "$@"
     fi
+    unset -f tb_image_rate
     EOF
 
     launcher="$out/lib/terminal-browser/bin/terminal-browser"
