@@ -89,7 +89,9 @@ let
   # THEME_MODE, defaulting to dark when THEME_MODE is set but not exactly
   # dark/light. Calls btop's store path directly (never a bare `btop`) to
   # avoid PATH recursion, and is a real executable so it works regardless of
-  # what launches it (Hyprland binds, tmux panes, btop-workspace).
+  # what launches it (Hyprland binds, tmux panes, btop-workspace). btop 1.4.8
+  # no longer finds ~/.config/btop/themes when given -c, so --themes-dir is
+  # passed explicitly (1.4.7 did not need it).
   btopWrapped = pkgs.symlinkJoin {
     name = "btop-wrapped";
     paths = [ pkgs.btop ];
@@ -117,7 +119,7 @@ let
         dark | light) ;;
         *) mode=dark ;;
       esac
-      exec ${pkgs.btop}/bin/btop -c "$HOME/.config/btop/btop-$mode.conf" "$@"
+      exec ${pkgs.btop}/bin/btop -c "$HOME/.config/btop/btop-$mode.conf" --themes-dir "$HOME/.config/btop/themes" "$@"
       WRAPPER
       chmod +x "$out/bin/btop"
     '';
